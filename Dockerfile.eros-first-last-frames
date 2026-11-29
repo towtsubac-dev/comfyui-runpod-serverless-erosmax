@@ -1,0 +1,4 @@
+# syntax=docker/dockerfile:1.7
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY --link handler.py video_frame_r2.py /workspace/

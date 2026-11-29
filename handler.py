@@ -496,12 +496,15 @@ def h3_check():
 
 
 def h3_generate(job_input):
+    from video_frame_r2 import download_frame, fit_frame
+
     ensure_comfyui()
 
     image_b64 = job_input.get("image")
     image_url = job_input.get("image_url")
-    if not image_b64 and not image_url:
-        raise ValueError("Missing input.image or input.image_url.")
+    first_frame_url = job_input.get("first_frame_url")
+    if not image_b64 and not image_url and not first_frame_url:
+        raise ValueError("Missing start image.")
 
     prompt = job_input.get(
         "prompt",
@@ -513,7 +516,11 @@ def h3_generate(job_input):
     steps = int(job_input.get("steps", DEFAULT_STEPS))
     seed = int(job_input.get("seed", int.from_bytes(os.urandom(8), "big") % 10_000_000_000))
 
-    if image_url:
+    if first_frame_url is not None:
+        image_bytes = fit_frame(
+            download_frame(first_frame_url), width, height, job_input.get("first_frame_fit")
+        )
+    elif image_url:
         if not image_url.startswith(("http://", "https://")):
             raise ValueError("input.image_url must start with http:// or https://")
         response = requests.get(image_url, timeout=60)
@@ -531,6 +538,21 @@ def h3_generate(job_input):
     workflow = build_i2v_workflow(uploaded, prompt, width, height, length, steps, seed)
     workflow = apply_optional_lora(workflow, optional_lora(job_input))
     apply_720p_crop(workflow, width, height, job_input.get("output_resolution"))
+    if job_input.get("action") == "h3_first_last_generate":
+        last_frame_url = job_input.get("last_frame_url")
+        if last_frame_url is not None:
+            last_bytes = fit_frame(
+                download_frame(last_frame_url), width, height, job_input.get("last_frame_fit")
+            )
+        else:
+            last_frame = job_input.get("last_frame")
+            if not isinstance(last_frame, str) or not last_frame:
+                raise ValueError("Missing end image.")
+            last_bytes = base64.b64decode(last_frame, validate=True)
+        last_name = upload_image(last_bytes, f"last_{uuid.uuid4().hex}.png")
+        workflow["last_frame_image"] = {"class_type": "LoadImage", "inputs": {"image": last_name}}
+        workflow["6"]["inputs"]["last_frame"] = ["last_frame_image", 0]
+
     prompt_id = queue_prompt(workflow)
     history = wait_for_result(prompt_id)
 
@@ -1856,7 +1878,7 @@ def handler(job):
             return h3_extender_generate(job_input)
         if action == "cache_check":
             return cache_check()
-        if action in {"h3_generate", "h3_i2v_generate", "generate"}:
+        if action in {"h3_generate", "h3_i2v_generate", "h3_first_last_generate", "generate"}:
             return h3_generate(job_input)
         if action in {"h3_t2v_generate", "t2v_generate"}:
             return h3_t2v_generate(job_input)
