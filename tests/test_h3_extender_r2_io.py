@@ -87,7 +87,11 @@ class IoContracts(unittest.TestCase):
         self.assertIn('result["r2_upload"]',part)
         self.assertIn("14_000_000",part)
         docker = (Path(__file__).resolve().parents[1]/"Dockerfile.extender-lora-fast").read_text()
-        self.assertIn("extender_r2_io.py /workspace/",docker)
+        workspace_copies = [
+            line.split()[2:-1] for line in docker.splitlines()
+            if line.startswith("COPY --link ") and line.endswith(" /workspace/")
+        ]
+        self.assertTrue(any("extender_r2_io.py" in sources for sources in workspace_copies))
         self.assertNotIn("RUN python /workspace/download_models.py",docker)
 
 
