@@ -143,13 +143,13 @@ class Ref2vaGraphTests(unittest.TestCase):
 
     def test_ordered_library_loras_on_original_beta6_model(self):
         refs = [{"filename": f"library_{i}.safetensors", "strength": strength}
-                for i, strength in enumerate([0.8, 0.3, 1.2, 0.5, 0.75])]
+                for i, strength in enumerate([0.8, -0.3, 1.2, 0.5, 0.75])]
         wf = workflow(["one.png", "two.png"], optional_loras=refs)
         self.assertEqual(wf["2"]["inputs"]["unet_name"], WEIGHTS["model"])
         self.assertEqual(wf["30"]["inputs"]["model"], ["2", 0])
         self.assertEqual(wf["34"]["inputs"]["model"], ["33", 0])
         self.assertEqual(wf["8"]["inputs"]["model"], ["34", 0])
-        self.assertEqual(wf["31"]["inputs"]["strength_model"], 0.3)
+        self.assertEqual(wf["31"]["inputs"]["strength_model"], -0.3)
         self.assertEqual(wf["34"]["inputs"]["lora_name"], "library_4.safetensors")
         self.assertEqual(len([v for v in wf.values() if v["class_type"] == "LoraLoaderModelOnly"]), 5)
 

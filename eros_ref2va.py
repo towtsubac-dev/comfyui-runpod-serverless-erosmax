@@ -143,8 +143,8 @@ def build_ref2va_workflow(filenames, *, prompt, model, clip, video_vae, audio_va
     model_ref = ["2", 0]
     for index, item in enumerate(selected):
         strength = float(item["strength"])
-        if not 0.0 <= strength <= 2.0:
-            raise ValueError("ErosMax Ref2VA LoRA strength must be 0–2")
+        if not -2.0 <= strength <= 2.0:
+            raise ValueError("ErosMax Ref2VA LoRA strength must be -2–2")
         node_id = str(30 + index)
         workflow[node_id] = {
             "class_type": "LoraLoaderModelOnly",

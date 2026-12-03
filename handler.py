@@ -210,8 +210,8 @@ def optional_lora(job_input):
                 raise ValueError(f"Duplicate LoRA: {name}.")
             seen.add(name)
             strength = float(1.0 if raw_strength is None else raw_strength)
-            if not 0 <= strength <= 2:
-                raise ValueError("Registered LoRA strength must be between 0 and 2.")
+            if not -2 <= strength <= 2:
+                raise ValueError("Registered LoRA strength must be between -2 and 2.")
             filename = download_registered_lora(registered)
             selected.append({"filename": filename, "strength": strength})
             continue

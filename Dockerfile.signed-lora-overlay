@@ -1,0 +1,3 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY --link handler.py eros_ref2va.py h3_extender_poc.py /workspace/

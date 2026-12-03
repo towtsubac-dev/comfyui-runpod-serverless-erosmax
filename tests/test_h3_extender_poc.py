@@ -100,7 +100,7 @@ class ExtenderPocTests(unittest.TestCase):
 
     def test_clip_lora_stack_keeps_order_and_strength_context5_and_22(self):
         chosen = [
-            self.lora("first", "a", 0.25),
+            self.lora("first", "a", -0.25),
             self.lora("second", "b", 1.0),
             self.lora("third", "c", 1.7),
             self.lora("fourth", "d", 2.0),
@@ -130,7 +130,7 @@ class ExtenderPocTests(unittest.TestCase):
             [{"name": "user-input.safetensors", "strength": 1.0}],
             [{"filename": "../escape.safetensors", "strength": 1.0}],
             [{"filename": "mismatch.safetensors", "strength": 1.0}],
-            [self.lora(strength=-0.1)], [self.lora(strength=2.1)],
+            [self.lora(strength=-2.1)], [self.lora(strength=2.1)],
             [self.lora(strength=float("nan"))], [self.lora(strength=float("inf"))],
             [self.lora(strength=True)], [self.lora(strength="abc")],
             [self.lora(strength=None)], [None],

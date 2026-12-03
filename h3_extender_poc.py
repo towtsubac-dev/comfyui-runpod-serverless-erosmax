@@ -87,8 +87,8 @@ def normalize_extender_loras(loras=None) -> list[dict]:
             strength = float(value)
         except (TypeError, ValueError) as exc:
             raise ValueError("Invalid Extender LoRA strength.") from exc
-        if not math.isfinite(strength) or not 0.0 <= strength <= 2.0:
-            raise ValueError("Extender LoRA strength must be between 0 and 2.")
+        if not math.isfinite(strength) or not -2.0 <= strength <= 2.0:
+            raise ValueError("Extender LoRA strength must be between -2 and 2.")
         results.append({"name": name, "strength": strength})
     return results
 

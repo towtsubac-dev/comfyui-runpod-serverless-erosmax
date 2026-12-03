@@ -1,0 +1,46 @@
+name: ErosMax signed LoRA production overlay
+on:
+  push:
+    branches: [release/eros-signed-lora-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/towtsubac-dev/comfyui-runpod-serverless-erosmax
+      BASE_TAG: eros-first-last-frames-4b9c161eb05253e39c6781320af2eedfe8ae54bd
+      TAG: eros-signed-lora-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python -m pip install pillow requests
+          python -m py_compile handler.py eros_ref2va.py h3_extender_poc.py
+          python -m unittest discover -s tests -p 'test_eros_ref2va.py' -v
+          python -m unittest discover -s tests -p 'test_h3_extender_poc.py' -v
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve existing production image
+        id: base
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$BASE_TAG" | awk '/^Digest:/ {print $2; exit}')
+          test -n "$digest"
+          echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.signed-lora-overlay
+          platforms: linux/amd64
+          build-args: BASE_IMAGE=${{ steps.base.outputs.image }}
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          push: true
+          provenance: false
+          sbom: false
+      - run: docker buildx imagetools inspect "$IMAGE:$TAG"
