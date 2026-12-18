@@ -1,0 +1,42 @@
+name: ErosMax v1 INT8 isolated preview
+on:
+  push:
+    branches: [feature/erosmax-v1-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/towtsubac-dev/comfyui-runpod-serverless-erosmax
+      BASE_TAG: eros-signed-lora-5137e06b900a6c342c577157dc4c400f4f77888f
+      TAG: int8-preview-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile int8_preview.py
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve existing production image
+        id: base
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$BASE_TAG" | awk '/^Digest:/ {print $2; exit}')
+          test -n "$digest"
+          echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.int8-preview
+          platforms: linux/amd64
+          build-args: BASE_IMAGE=${{ steps.base.outputs.image }}
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          push: true
+          provenance: false
+          sbom: false
+      - run: docker buildx imagetools inspect "$IMAGE:$TAG"

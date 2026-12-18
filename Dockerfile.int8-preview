@@ -1,0 +1,5 @@
+# syntax=docker/dockerfile:1.7
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY --link int8_preview.py /workspace/
+CMD ["python", "/workspace/int8_preview.py"]
