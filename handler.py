@@ -15,6 +15,15 @@ COMFYUI_DIR = "/workspace/ComfyUI"
 COMFYUI_URL = "http://127.0.0.1:8188"
 
 DIFFUSION_MODEL = "10Eros_Max_8stepTurbo_v1.0_hybrid_activation_learned_compact_w4w6int8_14.50gb.safetensors"
+# Only the release image can choose the checkpoint. Never accept a path from a job.
+HYBRID_VARIANT = os.environ.get("EROS_HYBRID_VARIANT", "compact")
+if HYBRID_VARIANT != "compact":
+    from hybrid_assets import WEIGHTS
+    HYBRID_WEIGHT = WEIGHTS[HYBRID_VARIANT]
+    GENERATION_MODEL = HYBRID_WEIGHT.name
+else:
+    GENERATION_MODEL = DIFFUSION_MODEL
+
 TEXT_ENCODER = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
 VIDEO_VAE = "minimax_h3_video_vae_int8_convrot.safetensors"
 AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
@@ -41,6 +50,10 @@ def ensure_models():
         check=True,
         timeout=3600,
     )
+    if HYBRID_VARIANT != "compact":
+        path = os.path.join(COMFYUI_DIR, "models", "diffusion_models", GENERATION_MODEL)
+        if os.path.getsize(path) != HYBRID_WEIGHT.size:
+            raise RuntimeError(f"Invalid Hybrid checkpoint: {GENERATION_MODEL}")
     _models_ready = True
     print("[ErosMax] Models ready.", flush=True)
 
@@ -246,7 +259,7 @@ def build_i2v_workflow(image_filename, prompt, width, height, length, steps, see
         "2": {
             "class_type": "UNETLoader",
             "inputs": {
-                "unet_name": DIFFUSION_MODEL,
+                "unet_name": GENERATION_MODEL,
                 "weight_dtype": "default",
             },
         },
@@ -406,7 +419,7 @@ def h3_t2v_generate(job_input):
             "filename": item["filename"],
             "data": download_output(item),
         })
-    return {"prompt_id": prompt_id, "outputs": outputs, "mode": "t2v", "seed": seed}
+    return {"prompt_id": prompt_id, "outputs": outputs, "mode": "t2v", "seed": seed, "checkpoint": GENERATION_MODEL}
 
 
 
@@ -422,7 +435,7 @@ def cache_check():
         "comfyui_models": f"{COMFYUI_DIR}/models",
     }
     filenames = {
-        "diffusion_model": DIFFUSION_MODEL,
+        "diffusion_model": GENERATION_MODEL,
         "text_encoder": TEXT_ENCODER,
         "video_vae": VIDEO_VAE,
         "audio_vae": AUDIO_VAE,
@@ -470,7 +483,7 @@ def cache_check():
 def h3_check():
     ensure_comfyui()
     files = {
-        "diffusion_model": f"{COMFYUI_DIR}/models/diffusion_models/{DIFFUSION_MODEL}",
+        "diffusion_model": f"{COMFYUI_DIR}/models/diffusion_models/{GENERATION_MODEL}",
         "text_encoder": f"{COMFYUI_DIR}/models/text_encoders/{TEXT_ENCODER}",
         "video_vae": f"{COMFYUI_DIR}/models/vae/{VIDEO_VAE}",
         "audio_vae": f"{COMFYUI_DIR}/models/vae/{AUDIO_VAE}",
@@ -564,7 +577,7 @@ def h3_generate(job_input):
             "data": download_output(item),
         })
 
-    return {"prompt_id": prompt_id, "outputs": outputs, "mode": "i2v", "seed": seed}
+    return {"prompt_id": prompt_id, "outputs": outputs, "mode": "i2v", "seed": seed, "checkpoint": GENERATION_MODEL}
 
 
 # Test-only video-context extension. Requires custom nodes installed by test Dockerfile.
@@ -1839,7 +1852,7 @@ def handler(job):
     try:
         if action == "health":
             ensure_comfyui()
-            return {"status": "ok", "message": "ComfyUI is running", "eros_extend_revision": "v13-isolated-flash-preview", "eros_model_revision": "v1.0-compact-w4w6int8", "model_filename": DIFFUSION_MODEL, "system_stats": requests.get(f"{COMFYUI_URL}/system_stats", timeout=30).json()}
+            return {"status": "ok", "message": "ComfyUI is running", "eros_extend_revision": "v13-isolated-flash-preview", "eros_model_revision": "v1.0-" + HYBRID_VARIANT, "model_filename": GENERATION_MODEL, "ref2va_model": DIFFUSION_MODEL, "extension_model": DIFFUSION_MODEL, "system_stats": requests.get(f"{COMFYUI_URL}/system_stats", timeout=30).json()}
         if action == "eros_ref2va_check":
             from eros_ref2va import check
             ensure_comfyui()

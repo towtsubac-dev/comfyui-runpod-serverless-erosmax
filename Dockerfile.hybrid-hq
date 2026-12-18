@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1.7
+ARG BASE_IMAGE
+FROM python:3.12-slim AS weights
+RUN pip install --no-cache-dir "huggingface_hub>=1,<2"
+COPY hybrid_assets.py /hybrid_assets.py
+ARG VARIANT
+RUN python /hybrid_assets.py "${VARIANT}"
+
+FROM ${BASE_IMAGE}
+ARG VARIANT
+ENV EROS_HYBRID_VARIANT=${VARIANT}
+COPY --link --from=weights /verified/ /workspace/ComfyUI/models/diffusion_models/
+COPY --link handler.py hybrid_assets.py /workspace/
