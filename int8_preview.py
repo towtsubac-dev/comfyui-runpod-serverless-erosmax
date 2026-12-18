@@ -3,7 +3,6 @@ import base64
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -21,7 +20,7 @@ MODELS = {
 }
 COMPACT = worker.DIFFUSION_MODEL
 LOCK = threading.Lock()
-ACTIONS = {"image": "h3_i2v_generate", "text": "h3_t2v_generate", "reference": "eros_ref2va_generate"}
+ACTIONS = {"image": "h3_i2v_generate", "frames": "h3_first_last_generate", "text": "h3_t2v_generate", "reference": "eros_ref2va_generate"}
 
 
 def checkpoint(kind):
@@ -59,8 +58,10 @@ def smoke_input(mode):
     data = dict(action=ACTIONS[mode], width=864, height=480, steps=8, seed=314159,
                 length=73 if mode == "reference" else 76, output_resolution="native",
                 prompt="A single red ball bounces gently on the green ground under a blue sky. Static camera.")
-    if mode == "image":
+    if mode in ("image", "frames"):
         data["image"] = fixture(320)
+    if mode == "frames":
+        data["last_frame"] = fixture(420)
     if mode == "reference":
         data["reference_images"] = [{"image": fixture(x)} for x in (320, 420)]
     return data
@@ -87,8 +88,8 @@ def compare(job):
     variant = data.get("eros_variant")
     if smoke:
         data = smoke_input(data["mode"])
-    if (variant != "int8" and not (smoke and variant == "compact")) or data.get("action") not in ACTIONS.values():
-        raise ValueError("Only native INT8 generation and controlled comparisons are supported")
+    if variant not in ("compact", "int8") or data.get("action") not in ACTIONS.values():
+        raise ValueError("Only native comparison modes are supported")
     if data.get("output_resolution", "native") != "native":
         raise ValueError("Unsupported resolution")
     kind = "orthfix" if data["action"] == ACTIONS["reference"] else "hybrid"
