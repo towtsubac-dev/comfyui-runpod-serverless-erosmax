@@ -163,8 +163,16 @@ class FlashDetectorTests(unittest.TestCase):
         self.assertIn('job_input.get("extension_compare_flash", False) is True', content)
         self.assertIn("lutyuv=y=", content)
         self.assertIn("MAX_RUNPOD_INLINE_RESULT_BYTES = 19_500_000", content)
-        body = content.split("def h3_extend_generate(job_input):", 1)[1].split("def handler(job):", 1)[0]
-        self.assertEqual(body.count("prompt_id = queue_prompt(workflow)"), 1)
+        # Standard extension and H3 Extender each submit one workflow.
+        functions = {node.name: node for node in ast.parse(content).body
+                     if isinstance(node, ast.FunctionDef)}
+        for name in ("h3_extend_generate", "h3_extender_generate"):
+            with self.subTest(engine=name):
+                calls = [node for node in ast.walk(functions[name])
+                         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                         and node.func.id == "queue_prompt"]
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(ast.unparse(calls[0]), "queue_prompt(workflow)")
 
 
 if __name__ == "__main__":
