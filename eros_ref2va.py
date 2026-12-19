@@ -1,4 +1,4 @@
-"""Preview-only ErosMax beta6 Ref2VA using the *existing* diffusion weights.
+"""ErosMax Ref2VA uses the checkpoint selected by the worker.
 
 This module does not download or swap model weights. It creates a native
 MiniMaxH3ReferenceToVideo ComfyUI API workflow, with flat dotted autogrow keys.
@@ -99,7 +99,7 @@ def build_ref2va_workflow(filenames, *, prompt, model, clip, video_vae, audio_va
     if (width, height) not in SUPPORTED_SIZES or length not in (73, 124, 192, 243, 362):
         raise ValueError("Unsupported Ref2VA resolution or length")
     if steps not in (8, 20):
-        raise ValueError("Eros beta6 Ref2VA supports 8 or 20 steps")
+        raise ValueError("ErosMax Ref2VA supports 8 or 20 steps")
     if ref_image_size not in ("match", "max"):
         raise ValueError("ref_image_size must be match or max")
     if not isinstance(seed, int) or seed < 0 or seed > 999999999:
@@ -128,7 +128,7 @@ def build_ref2va_workflow(filenames, *, prompt, model, clip, video_vae, audio_va
         "16": {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["14", 0], "vae": ["5", 0]}},
         "17": {"class_type": "CreateVideo", "inputs": {"images": ["15", 0], "audio": ["16", 0], "fps": 24, "bit_depth": 8}},
         "18": {"class_type": "SaveVideo", "inputs": {
-            "video": ["17", 0], "filename_prefix": "video/Eros_beta6_Ref2VA_" + uuid.uuid4().hex,
+            "video": ["17", 0], "filename_prefix": "video/ErosMax_Ref2VA_" + uuid.uuid4().hex,
             "format": "mp4", "codec": "h264"}},
     }
     for idx, filename in enumerate(filenames):
@@ -136,7 +136,7 @@ def build_ref2va_workflow(filenames, *, prompt, model, clip, video_vae, audio_va
         workflow[node_id] = {"class_type": "LoadImage", "inputs": {"image": filename}}
         refs["ref_images.ref_image_" + str(idx)] = [node_id, 0]
     # Model-only LoRAs use the existing ErosMax library. Keep their order
-    # exactly as selected in Studio; the native Ref2VA base model stays beta6.
+    # exactly as selected in Studio.
     selected = optional_loras or []
     if len(selected) > 5:
         raise ValueError("At most 5 optional LoRAs are supported")
@@ -236,7 +236,7 @@ def generate(job_input, *, comfyui_dir, model, clip, video_vae, audio_vae,
                                 "data": download_output(item)})
         if not outputs:
             raise RuntimeError("Eros Ref2VA completed without an MP4")
-        return {"status": "ok", "mode": "ref2va", "prompt_id": prompt_id,
+        return {"status": "ok", "mode": "ref2va", "checkpoint": model, "prompt_id": prompt_id,
                 "model": model, "reference_image_count": len(uploaded),
                 "steps": steps, "seed": seed, "lora_count": len(optional_loras), "outputs": outputs}
     finally:

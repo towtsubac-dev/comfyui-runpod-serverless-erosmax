@@ -1,0 +1,48 @@
+name: ErosMax INT8 HQ Ref2VA and extension
+on:
+  push:
+    branches: [release/erosmax-int8-all]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/towtsubac-dev/comfyui-runpod-serverless-erosmax
+      BASE_TAG: hybrid-int8-e572989d7546344855ea1b3e282b08b3fca8d517
+      TAG: hybrid-int8-all-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python -m pip install pillow requests
+          python -m py_compile handler.py eros_ref2va.py h3_extender_poc.py
+          python -m unittest discover -s tests -p 'test_eros_ref2va.py' -v
+          python -m unittest discover -s tests -p 'test_h3_extender_poc.py' -v
+          python -m unittest discover -s tests -p 'test_hybrid_assets.py' -v
+          python -m unittest discover -s tests -p 'test_eros_integration_contract.py' -v
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve existing production image
+        id: base
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$BASE_TAG" | awk '/^Digest:/ {print $2; exit}')
+          test "$digest" = "sha256:4a40bb0539d23392dd25ba9073509443fe22eda2ca5909124739eb05ab0c2786"
+          echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.signed-lora-overlay
+          platforms: linux/amd64
+          build-args: BASE_IMAGE=${{ steps.base.outputs.image }}
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          push: true
+          provenance: false
+          sbom: false
+      - run: docker buildx imagetools inspect "$IMAGE:$TAG"

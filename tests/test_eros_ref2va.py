@@ -1,4 +1,4 @@
-"""Offline regression checks for ErosMax beta6 Ref2VA integration; no GPU required."""
+"""Offline regression checks for ErosMax v1_hybrid Ref2VA integration; no GPU required."""
 import base64
 import io
 import tempfile
@@ -11,7 +11,7 @@ from eros_ref2va import (
 )
 
 WEIGHTS = {
-    "model": "10Eros_Max_h3_8stepTURBO_beta6_pruned_w4a8.safetensors",
+    "model": "10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors",
     "clip": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
     "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
     "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
@@ -24,7 +24,7 @@ def workflow(images, **kw):
 
 
 class Ref2vaGraphTests(unittest.TestCase):
-    def test_same_beta6_diffusion_model(self):
+    def test_same_v1_hybrid_diffusion_model(self):
         wf = workflow(["one.png", "two.png"])
         self.assertEqual(wf["2"]["inputs"]["unet_name"], WEIGHTS["model"])
         self.assertEqual(wf["3"]["inputs"]["clip_name"], WEIGHTS["clip"])
@@ -141,7 +141,7 @@ class Ref2vaGraphTests(unittest.TestCase):
         self.assertEqual(queued[0]["13"]["inputs"]["noise_seed"], 777)
         self.assertEqual(result["outputs"][0]["data"], "dGVzdC1tcDQ=")
 
-    def test_ordered_library_loras_on_original_beta6_model(self):
+    def test_ordered_library_loras_on_original_v1_hybrid_model(self):
         refs = [{"filename": f"library_{i}.safetensors", "strength": strength}
                 for i, strength in enumerate([0.8, -0.3, 1.2, 0.5, 0.75])]
         wf = workflow(["one.png", "two.png"], optional_loras=refs)
@@ -161,7 +161,7 @@ class Ref2vaGraphTests(unittest.TestCase):
             workflow(["one.png", "two.png"], optional_loras=[
                 {"filename": "bad", "strength": 2.5}])
 
-    def test_generate_resolves_loras_and_applies_to_beta6(self):
+    def test_generate_resolves_loras_and_applies_to_v1_hybrid(self):
         img = Image.new("RGB", (256, 256), "red")
         buffer = io.BytesIO()
         img.save(buffer, "PNG")

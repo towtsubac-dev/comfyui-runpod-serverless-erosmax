@@ -34,8 +34,21 @@ class HybridTests(unittest.TestCase):
                 self.assertEqual(graph["8"]["inputs"]["model"], ["34", 0])
                 self.assertEqual(graph["30"]["inputs"]["model"], ["2", 0])
             extension = worker.build_h3_extend_workflow("in.mp4", "p", 76, 0, 5)
-            self.assertIn("compact", extension["2"]["inputs"]["unet_name"])
-            self.assertIn("compact", worker.DIFFUSION_MODEL)
+            self.assertEqual(extension["2"]["inputs"]["unet_name"], weight.name)
+            for action, target in (("eros_ref2va_check", "check"), ("eros_ref2va_generate", "generate")):
+                with patch("eros_ref2va."+target) as ref, patch.object(worker, "ensure_comfyui"):
+                    worker.handler({"input": {"action": action, "model": "untrusted"}})
+                    self.assertEqual(ref.call_args.kwargs["model"], weight.name)
+
+    def test_extender_model(self):
+        import inspect
+        worker = load_worker("hybrid-int8")
+        self.assertIn("model_filename=GENERATION_MODEL", inspect.getsource(worker.h3_extender_generate))
+        with patch.object(worker, "ensure_comfyui"), patch.object(worker.requests, "get") as http:
+            http.return_value.json.return_value = {}
+            result = worker.handler({"input": {"action": "health"}})
+            for key in ("ref2va_model", "extension_model", "model_filename"):
+                self.assertEqual(result[key], WEIGHTS["hybrid-int8"].name)
 
     def test_no_unknown_variant_or_silent_fallback(self):
         self.assertIn("compact", load_worker("compact").GENERATION_MODEL)
