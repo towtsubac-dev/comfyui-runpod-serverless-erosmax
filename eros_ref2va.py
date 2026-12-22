@@ -98,8 +98,8 @@ def build_ref2va_workflow(filenames, *, prompt, model, clip, video_vae, audio_va
     # ComfyUI native Ref2VA requires 17n+5 frames at 24 fps.
     if (width, height) not in SUPPORTED_SIZES or length not in (73, 124, 192, 243, 362):
         raise ValueError("Unsupported Ref2VA resolution or length")
-    if steps not in (8, 20):
-        raise ValueError("ErosMax Ref2VA supports 8 or 20 steps")
+    if steps != 8:
+        raise ValueError("PRISM Ref2VA requires 8 steps")
     if ref_image_size not in ("match", "max"):
         raise ValueError("ref_image_size must be match or max")
     if not isinstance(seed, int) or seed < 0 or seed > 999999999:
@@ -117,8 +117,8 @@ def build_ref2va_workflow(filenames, *, prompt, model, clip, video_vae, audio_va
         "5": {"class_type": "VAELoader", "inputs": {"vae_name": audio_vae}},
         "6": {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": refs},
         "8": {"class_type": "MiniMaxH3SigmaShift", "inputs": {"model": ["2", 0], "shift_video": 12.0, "shift_audio": 3.0}},
-        "10": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}},
-        "11": {"class_type": "BasicScheduler", "inputs": {"model": ["8", 0], "scheduler": "simple", "steps": steps, "denoise": 1.0}},
+        "10": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
+        "11": {"class_type": "BetaSamplingScheduler", "inputs": {"model": ["8", 0], "alpha": 0.5, "beta": 0.7, "steps": steps}},
         "12": {"class_type": "BasicGuider", "inputs": {"model": ["8", 0], "conditioning": ["6", 0]}},
         "13": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "14": {"class_type": "SamplerCustomAdvanced", "inputs": {
