@@ -79,6 +79,7 @@ ENV EROS_HYBRID_VARIANT=prism-int8
 # skips downloads when they are already present.
 RUN python /workspace/download_models.py
 
+COPY video_frame_r2.py /workspace/video_frame_r2.py
 COPY handler.py /workspace/handler.py
 COPY registered_lora.py /workspace/registered_lora.py
 
