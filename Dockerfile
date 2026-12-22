@@ -71,6 +71,8 @@ RUN python -c "import sageattention, torch; print('SageAttention import OK; torc
 WORKDIR /workspace
 
 COPY download_models.py /workspace/download_models.py
+COPY video_720p.py /workspace/video_720p.py
+ENV EROS_HYBRID_VARIANT=prism-int8
 
 # Download all required model weights during image build, not after a
 # Serverless GPU worker starts. Existing handler checks these files and
