@@ -13,22 +13,6 @@ def download(repo_id: str, filename: str, subdir: str = "") -> None:
         print(f"[MODEL] already exists: {target}", flush=True)
         return
 
-    # RunPod's model cache is mounted separately from ComfyUI's models directory.
-    # Only reuse the exact Eros Max file; leave other downloads unchanged.
-    if repo_id == "berryber09/10Eros-Max-h3-turbo-beta6-pruned-w4a8":
-        import glob
-        cache_root = "/runpod-volume/huggingface-cache/hub"
-        pattern = os.path.join(
-            cache_root,
-            "models--berryber09--10Eros-Max-h3-turbo-beta6-pruned-w4a8",
-            "snapshots", "*", filename,
-        )
-        for cached in glob.glob(pattern):
-            if os.path.isfile(cached) and os.path.getsize(cached) > 0:
-                os.symlink(cached, target)
-                print(f"[MODEL] linked RunPod cache: {target} -> {cached}", flush=True)
-                return
-
     print(f"[MODEL] downloading {repo_id}/{filename}", flush=True)
     hf_hub_download(
         repo_id=repo_id,
@@ -38,12 +22,16 @@ def download(repo_id: str, filename: str, subdir: str = "") -> None:
     print(f"[MODEL] ready: {target}", flush=True)
 
 
-# Eros Max beta6: 8-step TURBO, W4A8.
-download(
-    "berryber09/10Eros-Max-h3-turbo-beta6-pruned-w4a8",
-    "10Eros_Max_h3_8stepTURBO_beta6_pruned_w4a8.safetensors",
-    "diffusion_models",
-)
+from types import SimpleNamespace
+asset = SimpleNamespace(name="PRISM_DMAD_PDMD_int8.safetensors", size=20284678584)
+WEIGHTS = {"prism-int8": asset}
+target = os.path.join(COMFYUI_MODELS, "diffusion_models", asset.name)
+if not os.path.isfile(target):
+    hf_hub_download("OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM", asset.name,
+                    revision="c3240ac4508f431899b663cb00062bfa49d4bdc6",
+                    local_dir=os.path.dirname(target))
+if os.path.getsize(target) != asset.size:
+    raise ValueError("Invalid PRISM INT8 size")
 
 # Official MiniMax H3 NVFP4/AWQ text encoder.
 download(
@@ -63,4 +51,4 @@ download(
     "vae/minimax_h3_audio_vae_fp32.safetensors",
 )
 
-print("[MODEL] All Eros Max / MiniMax H3 models are ready.", flush=True)
+print("[MODEL] All PRISM / MiniMax H3 models are ready.", flush=True)
