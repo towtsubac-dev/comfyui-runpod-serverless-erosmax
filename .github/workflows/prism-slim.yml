@@ -1,12 +1,12 @@
-name: PRISM image layer audit
+name: PRISM image slim preview
 on:
   push:
     branches: [feature/prism-int8-slim]
 permissions:
   contents: read
-  packages: read
+  packages: write
 jobs:
-  inspect:
+  slim:
     runs-on: ubuntu-latest
     env:
       SOURCE: ghcr.io/towtsubac-dev/comfyui-runpod-serverless-erosmax@sha256:0bf5dc62920e1e9994dfd20a4bb143e5d811ad0d48d1bc589a591c733705fd53
@@ -16,15 +16,50 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: |
-          docker buildx imagetools inspect "$SOURCE" --format '{{json .Image}}' > config.json
+      - name: Reuse the verified PRISM and runtime layers without the unused Eros checkpoint
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           python - <<'PY'
-          import json
-          c=json.load(open("config.json"))
-          c=c.get("linux/amd64",c)
-          h=[i for i in c["history"] if not i.get("empty_layer")]
-          for i,v in enumerate(h):
-              cmd=v.get('created_by','')
-              if 'COPY' in cmd or 'model' in cmd:
-                  print(i,cmd[:145])
+          import requests, hashlib, json, os, urllib.parse
+          repo="towtsubac-dev/comfyui-runpod-serverless-erosmax"
+          url="https://ghcr.io/v2/"+repo+"/"
+          auth=requests.get("https://ghcr.io/token",params={"service":"ghcr.io","scope":"repository:"+repo+":pull,push"},auth=(os.environ['GITHUB_ACTOR'],os.environ['GH_TOKEN']),timeout=30)
+          auth.raise_for_status()
+          headers={"Authorization":"Bearer "+auth.json()["token"],"Accept":"application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"}
+          def digest(data):
+              return "sha256:"+hashlib.sha256(data).hexdigest()
+          def fetch(path, expected):
+              r=requests.get(url+path+expected,headers=headers,timeout=30)
+              r.raise_for_status()
+              assert digest(r.content)==expected
+              return r.json()
+          index=fetch('manifests/',os.environ['SOURCE'].split('@')[1])
+          entry,=[i for i in index['manifests'] if i['platform']['os']=='linux' and i['platform']['architecture']=='amd64']
+          manifest=fetch('manifests/',entry['digest'])
+          config=fetch('blobs/',manifest['config']['digest'])
+          h=[i for i,v in enumerate(config['history']) if not v.get('empty_layer')]
+          layers=manifest['layers']
+          ids=config['rootfs']['diff_ids']
+          assert len(h)==len(ids)==len(layers)==39
+          assert config['history'][h[34]]['created_by'].startswith('COPY /verified/ /workspace/ComfyUI/models/diffusion_models/')
+          assert layers[34]['digest']=='sha256:0ceaf64bf8d15904d51e00c7f7b0ba40dbb8e3b2cd623943fce35d4f9be8ced1'
+          assert 'PRISM_DMAD_PDMD_int8' in config['history'][h[37]]['created_by']
+          print("SLIM removed",layers[34]['size'],"bytes")
+          del layers[34],ids[34],config['history'][h[34]]
+          blob=json.dumps(config,separators=(',',':')).encode()
+          config_sha=digest(blob)
+          manifest['config'].update(digest=config_sha,size=len(blob))
+          r=requests.post(url+'blobs/uploads/',headers=headers,timeout=30)
+          r.raise_for_status()
+          location=urllib.parse.urljoin(url,r.headers['Location'])
+          assert location.startswith(url+'blobs/uploads/')
+          r=requests.put(location,params={'digest':config_sha},data=blob,headers={**headers,'Content-Type':'application/octet-stream'},timeout=30)
+          r.raise_for_status()
+          target='prism-slim-'+os.environ['GITHUB_SHA']
+          raw=json.dumps(manifest,separators=(',',':')).encode()
+          r=requests.put(url+'manifests/'+target,data=raw,headers={**headers,'Content-Type':manifest['mediaType']},timeout=30)
+          r.raise_for_status()
+          assert fetch('manifests/',digest(raw))==manifest
+          print('SLIM',target,digest(raw),sum(layer['size'] for layer in layers))
           PY
