@@ -1,0 +1,30 @@
+name: PRISM image layer audit
+on:
+  push:
+    branches: [feature/prism-int8-slim]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: ghcr.io/towtsubac-dev/comfyui-runpod-serverless-erosmax@sha256:0bf5dc62920e1e9994dfd20a4bb143e5d811ad0d48d1bc589a591c733705fd53
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          docker buildx imagetools inspect "$SOURCE" --format '{{json .Image}}' > config.json
+          python - <<'PY'
+          import json
+          c=json.load(open("config.json"))
+          c=c.get("linux/amd64",c)
+          h=[i for i in c["history"] if not i.get("empty_layer")]
+          for i,v in enumerate(h):
+              cmd=v.get('created_by','')
+              if 'COPY' in cmd or 'model' in cmd:
+                  print(i,cmd[:145])
+          PY
