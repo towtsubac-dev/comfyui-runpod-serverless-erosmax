@@ -53,7 +53,7 @@ jobs:
           r=requests.post(url+'blobs/uploads/',headers=headers,timeout=30)
           r.raise_for_status()
           location=urllib.parse.urljoin(url,r.headers['Location'])
-          assert location.startswith(url+'blobs/uploads/')
+          assert location.startswith('https://ghcr.io/v2/') and urllib.parse.urlsplit(location).netloc=='ghcr.io'
           r=requests.put(location,params={'digest':config_sha},data=blob,headers={**headers,'Content-Type':'application/octet-stream'},timeout=30)
           r.raise_for_status()
           target='prism-slim-'+os.environ['GITHUB_SHA']
