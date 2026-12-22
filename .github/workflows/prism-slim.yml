@@ -16,6 +16,34 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build isolated H3 encoder and VAE layers
+        id: common
+        run: |
+          cat > Dockerfile <<'DOCKER'
+          # syntax=docker/dockerfile:1
+          FROM python:3.12-slim AS model
+          RUN pip install --no-cache-dir huggingface_hub==0.36.0
+          ENV HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=180
+          RUN python - <<'PY'
+          from huggingface_hub import hf_hub_download, hf_hub_url, get_hf_file_metadata
+          import hashlib, os
+          repo = 'Comfy-Org/MiniMax-H3'
+          for path,revision,size in [["text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors","3f57e8291d2ef846f9a074b1b76d2767db434abe",15687142551],["vae/minimax_h3_audio_vae_fp32.safetensors","3f57e8291d2ef846f9a074b1b76d2767db434abe",605254808],["vae/minimax_h3_video_vae_int8_convrot.safetensors","7a2065e37f5ff9d3c4e605f164d4cac388eff8e8",2811065184]]:
+              meta=get_hf_file_metadata(hf_hub_url(repo,path,revision=revision))
+              file=hf_hub_download(repo,path,revision=revision,local_dir='/shared')
+              assert os.path.getsize(file)==size
+              with open(file,'rb') as f:
+                  assert hashlib.file_digest(f,'sha256').hexdigest()==meta.etag
+              print("Verified",path,meta.etag)
+          PY
+          FROM scratch
+          COPY --link --from=model /shared/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors /workspace/ComfyUI/models/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
+          COPY --link --from=model /shared/vae/minimax_h3_audio_vae_fp32.safetensors /workspace/ComfyUI/models/vae/minimax_h3_audio_vae_fp32.safetensors
+          COPY --link --from=model /shared/vae/minimax_h3_video_vae_int8_convrot.safetensors /workspace/ComfyUI/models/vae/minimax_h3_video_vae_int8_convrot.safetensors
+          DOCKER
+          docker buildx build --platform linux/amd64 --provenance=false --output type=registry,oci-mediatypes=true --metadata-file shared.json -t "ghcr.io/towtsubac-dev/comfyui-runpod-serverless-erosmax:prism-shared-$GITHUB_SHA" .
+          echo "COMMON=$(jq -r '.["containerimage.digest"]' shared.json)" >> "$GITHUB_ENV"
       - name: Reuse the verified PRISM and runtime layers without the unused Eros checkpoint
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -46,7 +74,31 @@ jobs:
           assert layers[34]['digest']=='sha256:0ceaf64bf8d15904d51e00c7f7b0ba40dbb8e3b2cd623943fce35d4f9be8ced1'
           assert 'PRISM_DMAD_PDMD_int8' in config['history'][h[37]]['created_by']
           print("SLIM removed",layers[34]['size'],"bytes")
-          del layers[34],ids[34],config['history'][h[34]]
+          assert layers[20]['digest']=='sha256:54c1caec5b51d7107e9cdb3294a78fb8a151b38bc48293defee8cd1ac07d25c1'
+          assert 'download_models.py --verify' in config['history'][h[20]]['created_by']
+          common=fetch('manifests/',os.environ['COMMON'])
+          if 'manifests' in common:
+              part,=[m for m in common['manifests'] if m['platform']['architecture']=='amd64']
+              common=fetch('manifests/',part['digest'])
+          cc=fetch('blobs/',common['config']['digest'])
+          new_history=[item for item in cc['history'] if not item.get('empty_layer')]
+          assert len(new_history)==len(common['layers'])==len(cc['rootfs']['diff_ids'])==3
+          assert all('safetensors' in v['created_by'] for v in new_history)
+          for n in [36,35,33,32,30,28,27,23,22,21,19,15]:
+              print('Old layer',n,config['history'][h[n]]['created_by'][:110])
+          for n in [36,35,34,33,32,30,28,27,23,22,21,19,15]:
+              cmd=config['history'][h[n]]['created_by']
+              if n==15: assert 'COPY /tmp/sage-wheels/' in cmd
+              elif n==27: assert 'py_compile' in cmd
+              else: assert cmd.startswith('COPY ')
+              del layers[n],ids[n],config['history'][h[n]]
+          # Layer 20 is now 18, as layers 19 and 15 were removed.
+          index20=[i for i,v in enumerate(config['history']) if not v.get('empty_layer')][18]
+          assert 'download_models.py --verify' in config['history'][index20]['created_by']
+          layers[18:19]=common['layers']
+          ids[18:19]=cc['rootfs']['diff_ids']
+          config['history'][index20:index20+1]=new_history
+          assert len(layers)==len(ids)==sum(not i.get('empty_layer') for i in config['history'])
           blob=json.dumps(config,separators=(',',':')).encode()
           config_sha=digest(blob)
           manifest['config'].update(digest=config_sha,size=len(blob))
@@ -56,7 +108,7 @@ jobs:
           assert location.startswith('https://ghcr.io/v2/') and urllib.parse.urlsplit(location).netloc=='ghcr.io'
           r=requests.put(location,params={'digest':config_sha},data=blob,headers={**headers,'Content-Type':'application/octet-stream'},timeout=30)
           r.raise_for_status()
-          target='prism-slim-'+os.environ['GITHUB_SHA']
+          target='prism-only-'+os.environ['GITHUB_SHA']
           raw=json.dumps(manifest,separators=(',',':')).encode()
           r=requests.put(url+'manifests/'+target,data=raw,headers={**headers,'Content-Type':manifest['mediaType']},timeout=30)
           r.raise_for_status()
