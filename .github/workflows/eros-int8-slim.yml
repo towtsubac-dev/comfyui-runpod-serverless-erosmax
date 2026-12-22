@@ -1,0 +1,108 @@
+name: Eros Max Hybrid INT8 slim
+on:
+  push:
+    branches: [release/erosmax-int8-slim]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  slim:
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: ghcr.io/towtsubac-dev/comfyui-runpod-serverless-erosmax@sha256:129988be70c0c5c3c6303f6920b7821f9c7e276d3a0f323027d4f723d3415bfb
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v4
+      - name: Validate Hybrid generation, extension and startup
+        run: |
+          python -m pip install pillow requests
+          python -m unittest discover -s tests -p test_hybrid_assets.py -v
+          EROS_HYBRID_VARIANT=hybrid-int8 python - <<'PY'
+          from check_hybrid_int8 import check, WEIGHTS, Path
+          import tempfile
+          with tempfile.TemporaryDirectory() as d:
+              root=Path(d)
+              w=WEIGHTS["hybrid-int8"]
+              for p,n in [('diffusion_models/'+w.name,w.size),('vae/minimax_h3_video_vae_int8_convrot.safetensors',2811065184),('vae/minimax_h3_audio_vae_fp32.safetensors',605254808),('text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',15687142551)]:
+                  (root/p).parent.mkdir(exist_ok=True)
+                  with (root/p).open("wb") as f: f.truncate(n)
+              check(root)
+              (root/p).unlink()
+              try: check(root)
+              except RuntimeError: pass
+              else: raise AssertionError("missing asset accepted")
+          PY
+      - name: Publish isolated image from pinned layers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - <<'PY'
+          import requests, hashlib, json, os, urllib.parse
+          repo="towtsubac-dev/comfyui-runpod-serverless-erosmax"
+          url="https://ghcr.io/v2/"+repo+"/"
+          auth=requests.get("https://ghcr.io/token",params={"service":"ghcr.io","scope":"repository:"+repo+":pull,push"},auth=(os.environ['GITHUB_ACTOR'],os.environ['GH_TOKEN']),timeout=30)
+          auth.raise_for_status()
+          headers={"Authorization":"Bearer "+auth.json()["token"],"Accept":"application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"}
+          def digest(data):
+              return "sha256:"+hashlib.sha256(data).hexdigest()
+          def fetch(path, expected):
+              r=requests.get(url+path+expected,headers=headers,timeout=30)
+              r.raise_for_status()
+              assert digest(r.content)==expected
+              return r.json()
+          index=fetch('manifests/',os.environ['SOURCE'].split('@')[1])
+          entry,=[i for i in index['manifests'] if i['platform']['os']=='linux' and i['platform']['architecture']=='amd64']
+          manifest=fetch('manifests/',entry['digest'])
+          config=fetch('blobs/',manifest['config']['digest'])
+          h=[i for i,v in enumerate(config['history']) if not v.get('empty_layer')]
+          layers=manifest['layers']
+          ids=config['rootfs']['diff_ids']
+          import io, tarfile, gzip
+          assert len(h)==len(ids)==len(layers)==37
+          assert 'EROS_HYBRID_VARIANT=hybrid-int8' in config['config']['Env']
+          assert 'download_models_v1.py' in config['history'][h[19]]['created_by']
+          assert 'download_models.py --verify' in config['history'][h[20]]['created_by']
+          assert layers[20]['digest']=='sha256:54c1caec5b51d7107e9cdb3294a78fb8a151b38bc48293defee8cd1ac07d25c1'
+          assert layers[34]['digest']=='sha256:0ceaf64bf8d15904d51e00c7f7b0ba40dbb8e3b2cd623943fce35d4f9be8ced1'
+          shared=fetch('manifests/','sha256:ef731cafebe21052d350a2ac82fc677f260b97e220c2f5d74303bfcc7a5e58ca')
+          cc=fetch('blobs/',shared['config']['digest'])
+          hist=[x for x in cc['history'] if not x.get('empty_layer')]
+          common=hist[18:21]
+          for v,name in zip(common,['qwen3vl_32b_minimax_h3_nvfp4_awq','minimax_h3_audio_vae_fp32','minimax_h3_video_vae_int8_convrot']):
+              assert name+'.safetensors' in v['created_by']
+          print('ORIGINAL',sum(x['size'] for x in layers))
+          def upload(blob):
+              config_sha=digest(blob)
+              r=requests.post(url+'blobs/uploads/',headers=headers,timeout=30)
+              r.raise_for_status()
+              location=urllib.parse.urljoin(url,r.headers['Location'])
+              assert location.startswith('https://ghcr.io/v2/') and urllib.parse.urlsplit(location).netloc=='ghcr.io'
+              r=requests.put(location,params={'digest':config_sha},data=blob,headers={**headers,'Content-Type':'application/octet-stream'},timeout=30)
+              r.raise_for_status()
+              return config_sha
+          stream=io.BytesIO()
+          with tarfile.open(fileobj=stream,mode='w') as tar:
+              tar.add('check_hybrid_int8.py',arcname='workspace/download_models.py')
+          raw=stream.getvalue()
+          packed=gzip.compress(raw,mtime=0)
+          layers[19]={'mediaType':layers[19]['mediaType'],'digest':upload(packed),'size':len(packed)}
+          ids[19]=digest(raw)
+          config['history'][h[19]]={'created_by':'COPY check_hybrid_int8.py /workspace/download_models.py'}
+          layers[20:21]=shared['layers'][18:21]
+          ids[20:21]=cc['rootfs']['diff_ids'][18:21]
+          config['history'][h[20]:h[20]+1]=common
+          assert len(layers)==len(ids)==sum(not x.get('empty_layer') for x in config['history'])
+          assert layers[36]['digest'].startswith('sha256:0ceaf64bf8d1')
+          blob=json.dumps(config,separators=(',',':')).encode()
+          manifest['config'].update(digest=upload(blob),size=len(blob))
+          target='eros-int8-slim-'+os.environ['GITHUB_SHA']
+          raw=json.dumps(manifest,separators=(',',':')).encode()
+          r=requests.put(url+'manifests/'+target,data=raw,headers={**headers,'Content-Type':manifest['mediaType']},timeout=30)
+          r.raise_for_status()
+          assert fetch('manifests/',digest(raw))==manifest
+          print('SLIM',target,digest(raw),sum(layer['size'] for layer in layers))
+          PY
