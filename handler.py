@@ -16,9 +16,9 @@ COMFYUI_URL = "http://127.0.0.1:8188"
 
 COMPACT_MODEL = "10Eros_Max_8stepTurbo_v1.0_hybrid_activation_learned_compact_w4w6int8_14.50gb.safetensors"
 # Only the release image can choose the checkpoint. Never accept a path from a job.
-HYBRID_VARIANT = os.environ.get("EROS_HYBRID_VARIANT", "compact")
+HYBRID_VARIANT = "prism-int8"
 if HYBRID_VARIANT != "compact":
-    from hybrid_assets import WEIGHTS
+    from download_models import WEIGHTS
     HYBRID_WEIGHT = WEIGHTS[HYBRID_VARIANT]
     GENERATION_MODEL = HYBRID_WEIGHT.name
 else:
@@ -309,15 +309,14 @@ def build_i2v_workflow(image_filename, prompt, width, height, length, steps, see
         },
         "9": {
             "class_type": "KSamplerSelect",
-            "inputs": {"sampler_name": "res_multistep"},
+            "inputs": {"sampler_name": "euler"},
         },
         "10": {
-            "class_type": "BasicScheduler",
+            "class_type": "BetaSamplingScheduler",
             "inputs": {
                 "model": ["8", 0],
-                "scheduler": "simple",
+                "alpha": 0.5, "beta": 0.7,
                 "steps": steps,
-                "denoise": 1.0,
             },
         },
         "11": {
@@ -1353,15 +1352,14 @@ def build_h3_extend_workflow(video_filename, prompt, length, skip_first_frames,
         },
         "10": {
             "class_type": "KSamplerSelect",
-            "inputs": {"sampler_name": "res_multistep"},
+            "inputs": {"sampler_name": "euler"},
         },
         "11": {
-            "class_type": "BasicScheduler",
+            "class_type": "BetaSamplingScheduler",
             "inputs": {
                 "model": ["8", 0],
-                "scheduler": "simple",
+                "alpha": 0.5, "beta": 0.7,
                 "steps": steps,
-                "denoise": 1.0,
             },
         },
         "12": {
