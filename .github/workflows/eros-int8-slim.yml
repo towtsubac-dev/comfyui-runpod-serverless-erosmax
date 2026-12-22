@@ -55,8 +55,10 @@ jobs:
               assert digest(r.content)==expected
               return r.json()
           index=fetch('manifests/',os.environ['SOURCE'].split('@')[1])
-          entry,=[i for i in index['manifests'] if i['platform']['os']=='linux' and i['platform']['architecture']=='amd64']
-          manifest=fetch('manifests/',entry['digest'])
+          manifest=index
+          if 'manifests' in index:
+              entry,=[i for i in index['manifests'] if i['platform']['os']=='linux' and i['platform']['architecture']=='amd64']
+              manifest=fetch('manifests/',entry['digest'])
           config=fetch('blobs/',manifest['config']['digest'])
           h=[i for i,v in enumerate(config['history']) if not v.get('empty_layer')]
           layers=manifest['layers']
