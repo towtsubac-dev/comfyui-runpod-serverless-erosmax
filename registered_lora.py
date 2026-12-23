@@ -8,14 +8,52 @@ import json
 import os
 import re
 import tempfile
+import time
 from urllib.parse import urlparse
 
 import requests
-from lora_url_policy import lora_source, open_signed_lora
+from lora_url_policy import LoRAHTTPError, lora_source, open_signed_lora
 
 MAX_BYTES = 2 * 1024 ** 3
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 HASH_PATTERN = re.compile(r"^[a-f0-9]{64}$")
+
+
+def _download(output, url, provider, size, sha256):
+    # Restart the current file only. Never retry validation failures or replay a job.
+    started = time.monotonic()
+    for attempt in range(3):
+        output.seek(0)
+        output.truncate()
+        hasher = hashlib.sha256()
+        received = 0
+        try:
+            with open_signed_lora(url, provider, timeout=(30, 120)) as response:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    received += len(chunk)
+                    if received > size:
+                        raise ValueError("LoRA exceeds expected size")
+                    hasher.update(chunk)
+                    output.write(chunk)
+        except LoRAHTTPError as error:
+            if error.status not in (408, 429, 500, 502, 503, 504):
+                raise
+            reason = f"HTTP {error.status}"
+        except requests.exceptions.SSLError:
+            raise ValueError("LoRA TLS verification failed") from None
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+            reason = "interrupted transfer"
+        else:
+            if received != size or hasher.hexdigest() != sha256:
+                raise ValueError("LoRA checksum or size mismatch")
+            return
+        delay = 2 ** (attempt + 1)
+        if attempt == 2 or time.monotonic() - started + delay > 240:
+            raise ValueError(f"LoRA download failed ({reason}, {provider}, attempts={attempt + 1})")
+        print(f"[LoRA] {provider}: {reason}; retry {attempt + 1}/2 in {delay}s", flush=True)
+        time.sleep(delay)
 
 
 def download_registered_lora(descriptor, directory="/workspace/ComfyUI/models/loras"):
@@ -44,20 +82,8 @@ def download_registered_lora(descriptor, directory="/workspace/ComfyUI/models/lo
             return filename
     fd, temporary = tempfile.mkstemp(prefix=".lora-", suffix=".part", dir=directory)
     try:
-        hasher = hashlib.sha256()
-        received = 0
         with os.fdopen(fd, "wb") as output:
-            with open_signed_lora(url, provider, timeout=(30, 120)) as response:
-                for chunk in response.iter_content(chunk_size=1024 * 1024):
-                    if not chunk:
-                        continue
-                    received += len(chunk)
-                    if received > size:
-                        raise ValueError("LoRA exceeds expected size")
-                    hasher.update(chunk)
-                    output.write(chunk)
-        if received != size or hasher.hexdigest() != sha256:
-            raise ValueError("LoRA checksum or size mismatch")
+            _download(output, url, provider, size, sha256)
         with open(temporary, "rb") as f:
             header = f.read(8)
             if len(header) != 8 or not 2 <= int.from_bytes(header, "little") <= 16 * 1024 * 1024:
@@ -90,3 +116,4 @@ def download_registered_lora(descriptor, directory="/workspace/ComfyUI/models/lo
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+

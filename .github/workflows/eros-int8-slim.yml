@@ -2,6 +2,7 @@ name: Eros Max Hybrid INT8 slim
 on:
   push:
     branches: [release/erosmax-int8-slim]
+    paths-ignore: [registered_lora.py, lora_url_policy.py, test_lora_retry.py, .github/workflows/eros-lora-retry.yml, .github/workflows/eros-int8-slim.yml]
 permissions:
   contents: read
   packages: write
