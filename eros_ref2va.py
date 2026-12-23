@@ -91,8 +91,8 @@ def _read_image(item):
 def build_ref2va_workflow(filenames, *, prompt, model, clip, video_vae, audio_vae,
                           width=864, height=480, length=124, steps=8,
                           seed=123456, ref_image_size="match", optional_loras=None):
-    if not isinstance(filenames, list) or not 2 <= len(filenames) <= MAX_IMAGES:
-        raise ValueError("Ref2VA accepts 2–3 reference images")
+    if not isinstance(filenames, list) or not 0 <= len(filenames) <= MAX_IMAGES:
+        raise ValueError("Ref2VA accepts 0–3 reference images")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 12000:
         raise ValueError("Missing or oversized prompt")
     # ComfyUI native Ref2VA requires 17n+5 frames at 24 fps.
@@ -189,8 +189,8 @@ def generate(job_input, *, comfyui_dir, model, clip, video_vae, audio_vae,
              ensure_comfyui, upload_image, queue_prompt, wait_for_result,
              extract_outputs, download_output, resolve_loras=None):
     refs = job_input.get("reference_images")
-    if not isinstance(refs, list) or not 2 <= len(refs) <= MAX_IMAGES:
-        raise ValueError("reference_images must contain 2–3 images")
+    if not isinstance(refs, list) or not 0 <= len(refs) <= MAX_IMAGES:
+        raise ValueError("reference_images must contain 0–3 images")
     prompt = job_input.get("prompt")
     width = int(job_input.get("width", 864))
     height = int(job_input.get("height", 480))
@@ -212,9 +212,29 @@ def generate(job_input, *, comfyui_dir, model, clip, video_vae, audio_vae,
                           video_vae=video_vae, audio_vae=audio_vae,
                           width=width, height=height, length=length,
                           steps=steps, seed=seed, ref_image_size=ref_size)
+    import wave
+    encoded = job_input.get("reference_wav")
+    if not isinstance(encoded, str) or len(encoded) > 645000 or "<Audio 1>" not in prompt:
+        raise ValueError("A tagged WAV reference is required")
+    with wave.open(io.BytesIO(base64.b64decode(encoded, validate=True)), "rb") as source:
+        if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (1, 2, 16000):
+            raise ValueError("Expected mono 16 kHz PCM16")
+        count = source.getnframes()
+        if not 32000 <= count <= 240000:
+            raise ValueError("Audio must be 2 to 15 seconds")
+        pcm = source.readframes(count)
+        if len(pcm) != count * 2:
+            raise ValueError("Truncated reference")
     ensure_comfyui()
+    schema = requests.get("http://127.0.0.1:8188/object_info/MiniMaxH3ReferenceToVideo", timeout=15).text
+    if "ref_audios" not in schema:
+        raise RuntimeError("This ComfyUI build lacks ref_audios")
+    path = os.path.join(comfyui_dir, "input", "prism_voice_" + uuid.uuid4().hex + ".wav")
     uploaded = []
     try:
+        with wave.open(path, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", ""))
+            wav.writeframes(pcm)
         for idx, entry in enumerate(refs):
             data = _read_image(entry)
             filename = "eros_ref2va_" + uuid.uuid4().hex + "_" + str(idx) + ".png"
@@ -227,6 +247,9 @@ def generate(job_input, *, comfyui_dir, model, clip, video_vae, audio_vae,
         print("[Eros Ref2VA] model=" + model + " refs=" + str(len(uploaded))
               + " steps=" + str(steps) + " size=" + ref_size + " seed=" + str(seed), flush=True)
         apply_720p_crop(workflow, width, height, job_input.get("output_resolution"))
+        workflow["90"] = {"class_type": "LoadAudio", "inputs": {"audio": os.path.basename(path)}}
+        workflow["6"]["inputs"]["ref_audios.ref_audio_0"] = ["90", 0]
+        print("[PRISM voice] conditioning with", count, "samples", flush=True)
         prompt_id = queue_prompt(workflow)
         history = wait_for_result(prompt_id, timeout=1800)
         outputs = []
@@ -236,10 +259,14 @@ def generate(job_input, *, comfyui_dir, model, clip, video_vae, audio_vae,
                                 "data": download_output(item)})
         if not outputs:
             raise RuntimeError("Eros Ref2VA completed without an MP4")
-        return {"status": "ok", "mode": "ref2va", "checkpoint": model, "prompt_id": prompt_id,
+        return {"status": "ok", "mode": "ref2va", "reference_samples": count, "checkpoint": model, "prompt_id": prompt_id,
                 "model": model, "reference_image_count": len(uploaded),
                 "steps": steps, "seed": seed, "lora_count": len(optional_loras), "outputs": outputs}
     finally:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
         root = os.path.join(comfyui_dir, "input")
         for filename in uploaded:
             if (filename.startswith("eros_ref2va_") and filename.endswith(".png")
