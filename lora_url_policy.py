@@ -72,6 +72,14 @@ def hf_redirect_url(current_url, location):
 from contextlib import contextmanager
 
 
+class LoRAHTTPError(ValueError):
+    """Expose the status code without retaining the signed URL."""
+
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"LoRA download failed (HTTP {status})")
+
+
 @contextmanager
 def open_signed_lora(url, provider, timeout=(30, 120)):
     """Requests stream with a strict redirect allowlist and bounded hops."""
@@ -86,7 +94,7 @@ def open_signed_lora(url, provider, timeout=(30, 120)):
                 current = hf_redirect_url(current, response.headers.get("Location"))
                 continue
             if response.status_code != 200:
-                raise ValueError(f"LoRA download failed (HTTP {response.status_code})")
+                raise LoRAHTTPError(response.status_code)
             yield response
             return
     raise ValueError("Too many Hugging Face LoRA redirects")
