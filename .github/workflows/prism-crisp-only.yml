@@ -1,0 +1,16 @@
+name: Publish PRISM Comfy with only CrispVAE for video
+on:
+  push:
+    branches: [release/prism-crisp-only]
+    paths: ['.github/workflows/prism-crisp-only.yml', 'prism_crisp_image.py']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python prism_crisp_image.py
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
